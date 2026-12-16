@@ -38,7 +38,9 @@ log = logging.getLogger('VFDB')
 
 aa_seqs = 0
 print('import NCBI BlastRule proteins...')
-with proteins_path.open() as fh_in, expert_sequences_path.open('a') as fh_out:
+# VFDB headers are not valid UTF-8: they contain stray Latin-1 bytes (e.g. a
+# 0xA0 non-breaking space in VFG054556), which .strip() removes from products.
+with proteins_path.open(encoding='latin-1') as fh_in, expert_sequences_path.open('a') as fh_out:
     for record in SeqIO.parse(fh_in, 'fasta'):
         m = FASTA_HEADER_PATTERN.match(record.description)
         if(m is None):

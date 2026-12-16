@@ -40,6 +40,36 @@ have_outputs() {
     return 0
 }
 
+# Download a source file exactly once per build. `wget -c` is unsafe for
+# resumed builds: if the remote file was updated since the first download, it
+# blindly appends the new file's tail to the old local copy, producing a
+# corrupt archive ("trailing garbage") that fails every later run. Instead,
+# download into a .part file, verify gzip archives, and only then move it into
+# place; an existing final file is always reused, never re-fetched, so a
+# remote update mid-build cannot change the sources of an ongoing build.
+# Usage: download_once <url> [<output file>] [<extra wget options>...]
+download_once() {
+    local url="$1"
+    local out="${2:-$(basename "${url}")}"
+    shift $(( $# < 2 ? $# : 2 ))
+    if [ -s "${out}" ]; then
+        printf "    %s already downloaded, reusing it.\n" "${out}"
+        return 0
+    fi
+    rm -f "${out}.part"
+    wget "$@" -O "${out}.part" "${url}"
+    case "${out}" in
+        *.gz|*.tgz)
+            if ! gzip -t "${out}.part"; then
+                printf "Downloaded %s is not a valid gzip archive -- aborting.\n" "${out}" >&2
+                rm -f "${out}.part"
+                return 1
+            fi
+            ;;
+    esac
+    mv "${out}.part" "${out}"
+}
+
 if have_outputs .build.done; then
     printf "Bakta database already fully built in %s -- nothing to do.\n" "$(pwd)"
     exit 0
@@ -379,8 +409,8 @@ printf "\n12/19: download KEGG kofams HMM models...\n"
 if have_outputs .step12.done; then
     printf "    already built, skipping.\n"
 else
-    wget -c https://www.genome.jp/ftp/db/kofam/ko_list.gz
-    wget -c https://www.genome.jp/ftp/db/kofam/profiles.tar.gz
+    download_once https://www.genome.jp/ftp/db/kofam/ko_list.gz
+    download_once https://www.genome.jp/ftp/db/kofam/profiles.tar.gz
     zcat ko_list.gz | grep full | awk '{ if($5>=0.77) print $0}' > hmms.kofam.selected.tsv
     cut -f1 hmms.kofam.selected.tsv > hmms.ids.txt
     rm -rf profiles
@@ -452,8 +482,11 @@ printf "\n15/19: download PHROGs ...\n"
 if have_outputs .step15.done; then
     printf "    already built, skipping.\n"
 else
-    wget -c https://phrogs.lmge.uca.fr/downloads_from_website/FAA_phrog.tar.gz
-    wget -c https://phrogs.lmge.uca.fr/downloads_from_website/phrog_annot_v4.tsv
+    # The PHROGs server's TLS certificate expired on 2025-12-16 and has not
+    # been renewed, so wget refuses to connect. The v4 release is static, so
+    # skip certificate verification for these two downloads only.
+    download_once https://phrogs.lmge.uca.fr/downloads_from_website/FAA_phrog.tar.gz "" --no-check-certificate
+    download_once https://phrogs.lmge.uca.fr/downloads_from_website/phrog_annot_v4.tsv "" --no-check-certificate
     rm -rf FAA_phrog
     tar -xzf FAA_phrog.tar.gz
     rm -f phrogs-raw.faa
@@ -568,8 +601,6 @@ else
     python3 ${BAKTA_DB_SCRIPTS}/expert/setup-vfdb.py --expert-sequence expert-protein-sequences.faa --proteins VFDB_setA_pro.fas
     diamond makedb --in expert-protein-sequences.faa --db expert-protein-sequences
     rm -r 4.2.2/ 4.2.2.tgz IS.faa VFDB_setA_pro.fas expert-protein-sequences.faa
-    : "${BAKTA_ARCHAEAL_EXPERT_PROTEINS:?Set BAKTA_ARCHAEAL_EXPERT_PROTEINS to a curated archaeal protein FASTA.}"
-    diamond makedb --in "${BAKTA_ARCHAEAL_EXPERT_PROTEINS}" --db expert-protein-sequences-archaea
     date > .step19.done
 fi
 
@@ -579,7 +610,11 @@ cp antifam* ncRNA-genes* ncRNA-regions* rRNA* oric.fna orit.fna pfam* rfam-go.ts
 
 # Cleanup
 ls -l bakta.db
-python3 ${BAKTA_DB_SCRIPTS}/optimize-db.py --db bakta.db --tmp /var/scratch/
+# VACUUM rewrites the whole SQLite file through its temp directory, so it
+# needs free space about the size of bakta.db. Use the build directory instead
+# of a host-specific path such as /var/scratch, which may not exist or be
+# writable on compute nodes.
+python3 ${BAKTA_DB_SCRIPTS}/optimize-db.py --db bakta.db --tmp .
 ls -l bakta.db
 rm -f psc.faa sorf.faa nodes.dmp
 date > .build.done

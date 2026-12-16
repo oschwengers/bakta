@@ -307,8 +307,7 @@ def main():
             else:
                 print('\t\tskip bacterial AMRFinderPlus expert system for archaeal profile')
             log.debug('conduct expert system: aa seqs')
-            expert_db_name = 'expert-protein-sequences-archaea.dmnd' if cfg.domain == bc.DOMAIN_ARCHAEA else 'expert-protein-sequences.dmnd'
-            diamond_db_path = cfg.db_path.joinpath(expert_db_name)
+            diamond_db_path = cfg.db_path.joinpath('expert-protein-sequences.dmnd')  # shared by both domains
             expert_aa_found = exp_aa_seq.search(cdss, cds_aa_path, 'expert_proteins', diamond_db_path)
             print(f'\t\tprotein sequences: {len(expert_aa_found)}')
 

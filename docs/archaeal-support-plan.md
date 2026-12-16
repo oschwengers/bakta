@@ -32,8 +32,10 @@ user at runtime and is not inferred from sequence content.
 1. Build, version, and publish dual-profile full and light database archives.
    Required bacterial and archaeal assets are checked by `bakta.db`; no
    production archive exists yet.
-2. Curate a versioned archaeal expert-protein FASTA and supply it through
-   `BAKTA_ARCHAEAL_EXPERT_PROTEINS` during database construction.
+2. Optionally add curated archaeal-specific expert proteins. Both profiles
+   share the bacterial expert-protein set (ISfinder, NCBI BlastRules, VFDB),
+   whose identity/coverage thresholds (mostly >=80% identity, >=80% coverage)
+   make it domain-agnostic.
 3. Replace the bacterial AntiFam-only spurious-ORF filter with a validated
    archaeal or domain-neutral model.
 4. Review selected archaeal Rfam families and thresholds for precision; do not

@@ -52,7 +52,7 @@ workflow {
     println("Output: ${pathOutput}")
 
     chAAs = Channel.fromPath( pathInput )
-        .splitFasta( by: params.block, file: true )
+        .splitFasta( by: params.block as int, file: true )
 
     diamond(chAAs)
 

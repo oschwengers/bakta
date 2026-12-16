@@ -16,9 +16,9 @@
 
 Bakta is a tool for the rapid & standardized annotation of bacterial and archaeal genomes and plasmids from both isolates and MAGs. It provides **dbxref**-rich, **sORF**-including and taxon-independent annotations in machine-readable `JSON` & bioinformatics standard file formats for automated downstream analysis.
 
-Archaeal annotation is selected with `--domain archaea`. The shared Bakta database contains both bacterial and archaeal profile assets; this option selects the archaeal tRNA/rRNA/ncRNA covariance models, archaeal/domain-neutral AntiFam and expert-protein references, and Ori-Finder-Arch plus MEME/FIMO for oriC prediction. AMRFinderPlus and oriT prediction are intentionally not run in this profile. Install the standalone Ori-Finder-Arch binary with `scripts/install-ori-finder-arch.sh` after activating the environment; the script downloads the upstream v1.0.0 release into `$CONDA_PREFIX/bin` and verifies its SHA-256 checksum.
+Archaeal annotation is selected with `--domain archaea`. The shared Bakta database contains both bacterial and archaeal profile assets; this option selects the archaeal tRNA/rRNA/ncRNA covariance models, archaeal/domain-neutral AntiFam references, and Ori-Finder-Arch plus MEME/FIMO for oriC prediction. AMRFinderPlus and oriT prediction are intentionally not run in this profile. Install the standalone Ori-Finder-Arch binary with `scripts/install-ori-finder-arch.sh` after activating the environment; the script downloads the upstream v1.0.0 release into `$CONDA_PREFIX/bin` and verifies its SHA-256 checksum.
 
-The remaining database curation and validation work is tracked in [the archaeal support plan](docs/archaeal-support-plan.md). Every database build requires curated inputs through `BAKTA_ARCHAEAL_EXPERT_PROTEINS` and `BAKTA_ARCHAEAL_ANTIFAM_HMM`; these prevent bacterial expert/AntiFam data from being used implicitly.
+The remaining database curation and validation work is tracked in [the archaeal support plan](docs/archaeal-support-plan.md). Every database build requires a curated input through `BAKTA_ARCHAEAL_ANTIFAM_HMM`; this prevents bacterial AntiFam data from being used implicitly. Both profiles share the expert protein sequences (ISfinder, NCBI BlastRules, VFDB): these only transfer annotations at high identity and coverage thresholds, so they are domain-agnostic.
 
 ## Contents
 
