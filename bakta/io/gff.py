@@ -85,11 +85,14 @@ def write_features(data: dict, features_by_sequence: Dict[str, dict], gff3_path:
                             gene_annotations[bc.INSDC_FEATURE_PSEUDOGENE] = bc.INSDC_FEATURE_PSEUDOGENE_TYPE_UNKNOWN
                         gene_annotations = encode_annotations(gene_annotations)
                         fh.write(f"{seq_id}\ttRNAscan-SE\tgene\t{start}\t{stop}\t.\t{feat['strand']}\t.\t{gene_annotations}\n")
+                    if(feat.get('initiator', False)):
+                        notes = annotations.get('Note', [])
+                        notes.append('initiator tRNA')
+                        annotations['Note'] = notes
                     annotations = encode_annotations(annotations)
                     fh.write(f"{seq_id}\ttRNAscan-SE\t{so.SO_TRNA.name}\t{start}\t{stop}\t.\t{feat['strand']}\t.\t{annotations}\n")
-                    if('intron' in feat):
-                        intron = feat['intron']
-                        intron_annotations = encode_annotations({'ID': f"{feat['locus']}.intron", 'Parent': feat['locus']})
+                    for i, intron in enumerate(feat.get('introns', []), start=1):
+                        intron_annotations = encode_annotations({'ID': f"{feat['locus']}.intron{i}", 'Parent': feat['locus']})
                         fh.write(f"{seq_id}\ttRNAscan-SE\tintron\t{intron['start']}\t{intron['stop']}\t.\t{feat['strand']}\t.\t{intron_annotations}\n")
                 elif(feat['type'] == bc.FEATURE_TM_RNA):
                     annotations = {

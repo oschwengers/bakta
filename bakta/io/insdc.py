@@ -192,6 +192,8 @@ def build_biopython_sequence_list(data: dict, features: Sequence[dict]):
                         qualifiers['anticodon'] = f"(pos:{anti_codon_pos[0]}..{anti_codon_pos[1]},aa:{feature['amino_acid']},seq:{feature['anti_codon']})"
                     else:
                         qualifiers['note'].append(f"tRNA-{feature['amino_acid']} ({feature['anti_codon']})")
+                if(feature.get('initiator', False)):
+                    qualifiers['note'].append('initiator tRNA')
                 qualifiers['inference'] = 'profile:tRNAscan:2.0'
                 insdc_feature_type = bc.INSDC_FEATURE_T_RNA
                 if(bc.PSEUDOGENE in feature):
@@ -236,17 +238,8 @@ def build_biopython_sequence_list(data: dict, features: Sequence[dict]):
 
             start = feature['start'] - 1
             stop = feature['stop']
-            if(feature['type'] == bc.FEATURE_T_RNA and 'intron' in feature and 'edge' not in feature):
-                intron = feature['intron']
-                intron_start = intron['start'] - 1
-                intron_stop = intron['stop']
-                if(start < intron_start < intron_stop < stop):
-                    left_exon = FeatureLocation(start, intron_start, strand=strand)
-                    right_exon = FeatureLocation(intron_stop, stop, strand=strand)
-                    feature_location = CompoundLocation([right_exon, left_exon] if strand == -1 else [left_exon, right_exon])
-                else:
-                    log.warning('ignore invalid tRNA intron coordinates: locus=%s, intron=%s..%s', feature.get('locus'), intron['start'], intron['stop'])
-                    feature_location = FeatureLocation(start, stop, strand=strand)
+            if(feature['type'] == bc.FEATURE_T_RNA and 'introns' in feature and 'edge' not in feature):
+                feature_location = create_intron_location(start, stop, strand, feature['introns'], feature.get('locus'))
             elif('edge' in feature):
                 fl_1 = FeatureLocation(start, seq['length'], strand=strand)
                 fl_2 = FeatureLocation(0, stop, strand=strand)
@@ -394,6 +387,31 @@ def revise_dbxref_insdc(dbxrefs: Sequence[str]) -> Tuple[Sequence[str], Sequence
         else:
             invalid_dbxrefs.append(dbxref)
     return valid_dbxrefs, invalid_dbxrefs
+
+
+def create_intron_location(start: int, stop: int, strand: int, introns: Sequence[dict], locus: str=None):
+    """Create a join() location of the exons flanking one or more introns.
+
+    start/stop are 0-based half-open feature bounds; introns carry 1-based
+    inclusive coordinates. Introns must be sorted, non-overlapping and lie
+    strictly inside the feature, otherwise they are ignored and a simple
+    location is returned. Exons are listed in biological order, i.e. reversed
+    on the minus strand.
+    """
+    exons = []
+    exon_start = start
+    for intron in introns:
+        intron_start = intron['start'] - 1
+        intron_stop = intron['stop']
+        if(not (exon_start < intron_start < intron_stop < stop)):
+            log.warning('ignore invalid tRNA intron coordinates: locus=%s, introns=%s', locus, ', '.join(f"{i['start']}..{i['stop']}" for i in introns))
+            return FeatureLocation(start, stop, strand=strand)
+        exons.append(FeatureLocation(exon_start, intron_start, strand=strand))
+        exon_start = intron_stop
+    exons.append(FeatureLocation(exon_start, stop, strand=strand))
+    if(len(exons) == 1):
+        return exons[0]
+    return CompoundLocation(exons[::-1] if strand == -1 else exons)
 
 
 def extract_ec_from_notes_insdc(qualifiers: dict, note_key: str):

@@ -42,6 +42,35 @@ AMINO_ACID_DICT = {
 }
 
 
+def parse_introns(intron_begins: str, intron_ends: str) -> list:
+    """Parse the intron columns of a tRNAscan-SE result line.
+
+    tRNAscan-SE reports one begin/end pair per intron; tRNAs with several
+    introns (common in archaea, e.g. canonical + non-canonical introns) carry
+    comma-separated lists in both columns, paired by position. A tRNA without
+    introns reports 0/0. Coordinates are returned ascending and sorted, also
+    for reverse-strand tRNAs where tRNAscan-SE reports begin > end.
+    """
+    begins = [int(begin) for begin in intron_begins.split(',')]
+    ends = [int(end) for end in intron_ends.split(',')]
+    if(len(begins) != len(ends)):
+        raise ValueError(f'unequal number of intron begins ({intron_begins}) and ends ({intron_ends})')
+    introns = [{'start': min(begin, end), 'stop': max(begin, end)} for begin, end in zip(begins, ends) if begin > 0 and end > 0]
+    return sorted(introns, key=lambda intron: intron['start'])
+
+
+def normalize_trna_type(trna_type: str) -> tuple:
+    """Return the amino acid type to annotate and whether it is an initiator tRNA.
+
+    In archaeal mode (-A), tRNAscan-SE labels the initiator methionine tRNA
+    'iMet'. 'iMet' is no valid INSDC amino acid abbreviation, so it is
+    annotated as tRNA-Met and flagged as initiator instead.
+    """
+    if(trna_type.lower() == 'imet'):
+        return 'Met', True
+    return trna_type, False
+
+
 def predict_t_rnas(data: dict, sequences_path: Path):
     """Search for tRNA sequences."""
 
@@ -89,6 +118,9 @@ def predict_t_rnas(data: dict, sequences_path: Path):
             trna['strand'] = strand
             trna['gene'] = None
             trna['product'] = 'tRNA-Xxx'
+            trna_type, initiator = normalize_trna_type(trna_type)
+            if(initiator):
+                trna['initiator'] = True
             if(trna_type != 'Undet' and trna_type != 'Sup'):
                 aa_code = AMINO_ACID_DICT.get(trna_type.lower(), ('', None))[0]
                 trna['gene'] = f'trn{aa_code}'
@@ -100,11 +132,16 @@ def predict_t_rnas(data: dict, sequences_path: Path):
                 trna[bc.PSEUDOGENE] = True
 
             trna['score'] = float(score)
-            # Archaeal tRNAs can contain introns. Preserve their coordinates so
-            # writers and downstream consumers do not silently discard them.
-            intron_begin, bounds_end = int(intron_begin), int(bounds_end)
-            if(intron_begin > 0 and bounds_end > 0):
-                trna['intron'] = {'start': min(intron_begin, bounds_end), 'stop': max(intron_begin, bounds_end)}
+            # Archaeal tRNAs can contain one or more introns. Preserve their
+            # coordinates so writers and downstream consumers do not silently
+            # discard them.
+            try:
+                introns = parse_introns(intron_begin, bounds_end)
+            except ValueError as e:
+                log.warning('ignore invalid tRNA intron coordinates: seq=%s, start=%i, stop=%i, error=%s', sequence_id, start, stop, e)
+                introns = []
+            if(len(introns) > 0):
+                trna['introns'] = introns
 
             nt = bu.extract_feature_sequence(trna, sequences[sequence_id])  # extract nt sequences
             trna['nt'] = nt
