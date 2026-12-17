@@ -34,6 +34,13 @@ CDS_SOURCE_USER = 'user-provided'
 
 
 ############################################################################
+# KOfam settings, rescue criteria as used by anvi'o (anvi-run-kegg-kofams)
+############################################################################
+KOFAM_RESCUE_EVALUE = 1e-5  # max evalue for hits below their KEGG threshold
+KOFAM_RESCUE_SCORE_FRACTION = 0.75  # hits below their KEGG threshold must score higher than this fraction of it
+
+
+############################################################################
 # Pseudogene identification settings
 ############################################################################
 MIN_PSEUDOGENE_IDENTITY = 0.8  # min protein identity for pseudogene prediction

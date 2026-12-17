@@ -98,6 +98,8 @@ def parse_arguments():
     arg_group_annotation.add_argument('--regions', action='store', default=None, help='Path to pre-annotated regions in GFF3 or Genbank format (regions only, no functional annotations).')
     arg_group_annotation.add_argument('--proteins', action='store', default=None, dest='proteins', help='Fasta file of trusted protein sequences for CDS annotation')
     arg_group_annotation.add_argument('--hmms', action='store', default=None, dest='hmms', help='HMM file of trusted hidden markov models in HMMER format for CDS annotation')
+    arg_group_annotation.add_argument('--kofam', action='store', default=None, dest='kofam', help="KOfam directory for CDS annotation with KEGG orthologs (create via 'bakta_db kofam')")
+    arg_group_annotation.add_argument('--kofam-skip-rescue', action='store_true', dest='kofam_skip_rescue', help='Do not rescue KOfam hits slightly below their KEGG threshold')
     arg_group_annotation.add_argument('--meta', action='store_true', help='Run in metagenome mode. This only affects CDS prediction.')
     arg_group_annotation.add_argument('--partial', action='store_true', help='Predict partial (truncated) genes spanning linear sequence ends')
 

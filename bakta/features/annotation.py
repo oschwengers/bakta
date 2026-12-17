@@ -643,6 +643,22 @@ def mark_as_hypothetical(feature: dict):
     feature['product'] = bc.HYPOTHETICAL_PROTEIN
 
 
+def annotate_hypothetical(feature: dict, product: str) -> bool:
+    """Name a hypothetical feature by a given product. Returns False if the product is not suitable."""
+    product = revise_cds_product(product)
+    if(not product):
+        return False
+    if(cfg.compliant):
+        product = insdc.revise_product_insdc(product)
+    protein_gene_symbol = extract_protein_gene_symbol(product)
+    genes = revise_cds_gene_symbols([protein_gene_symbol]) if protein_gene_symbol else []
+    feature.pop('hypothetical', None)
+    feature['product'] = product
+    feature['gene'] = genes[0] if len(genes) > 0 else None
+    feature['genes'] = sorted(genes)
+    return True
+
+
 def get_adjacent_genes(feature: dict, features: Sequence[dict], neighbors=3):
     for idx, feat in enumerate(features):
         if feat['locus'] == feature['locus']:

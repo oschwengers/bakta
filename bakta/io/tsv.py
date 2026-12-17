@@ -93,7 +93,14 @@ def write_feature_inferences(sequences: Sequence[dict], features_by_sequence: Di
             for feat in features_by_sequence[seq['id']]:
                 if(feat['type'] in [bc.FEATURE_CDS, bc.FEATURE_SORF]):
                     score, evalue, query_cov, subject_cov, identity, accession = None, None, None, None, None, '-'
-                    if('expert' in feat):
+                    kofam_hit = next((hit for hit in feat.get('kofam', []) if 'names_product' in hit), None)
+                    if(kofam_hit is not None):  # hypothetical named by a KO
+                        query_cov = kofam_hit['query_cov']
+                        subject_cov = kofam_hit['subject_cov']
+                        score = kofam_hit['score']
+                        evalue = kofam_hit['evalue']
+                        accession = f"{bc.DB_XREF_KOFAM}:{kofam_hit['id']}"
+                    elif('expert' in feat):
                         expert_hits = feat.get('expert', [])
                         top_expert_hit = sorted(expert_hits,key=lambda k: (k['rank'], k.get('score', 0), calc_annotation_score(k)), reverse=True)[0]
                         query_cov = top_expert_hit.get('query_cov', None)
@@ -152,6 +159,36 @@ def write_feature_inferences(sequences: Sequence[dict], features_by_sequence: Di
                         ])
                     )
                     fh.write('\n')
+    return
+
+
+def write_kofam(features: Sequence[dict], tsv_path: Path):
+    """Export KEGG orthologs assigned via KOfam HMMs in TSV format."""
+    log.info('write kofam tsv: path=%s', tsv_path)
+
+    with tsv_path.open('wt') as fh:
+        fh.write('# Annotated with Bakta\n')
+        fh.write(f'# Software: v{cfg.version}\n')
+        fh.write(f"# KOfam: {cfg.kofam_info['date']}\n")
+        fh.write('#Sequence Id\tLocus Tag\tKO\tDefinition\tEC\tMethod\tScore Type\tScore\tThreshold\tEvalue\tNames Product\n')
+        for feat in features:
+            for hit in feat.get('kofam', []):
+                fh.write('\t'.join(
+                    [
+                        feat['sequence'],
+                        feat['locus'],
+                        hit['id'],
+                        hit['definition'],
+                        ','.join(hit['ecs']),
+                        hit['method'],
+                        hit['score_type'],
+                        f"{hit['score']:0.1f}",
+                        str(hit['threshold']),
+                        '0.0' if hit['evalue'] == 0 else f"{hit['evalue']:1.1e}",
+                        'yes' if 'names_product' in hit else 'no'
+                    ])
+                )
+                fh.write('\n')
     return
 
 

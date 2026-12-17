@@ -33,6 +33,7 @@ import bakta.db as db
 import bakta.utils as bu
 import bakta.ups as ups
 import bakta.ips as ips
+import bakta.kofam as kofam
 import bakta.psc as psc
 import bakta.pscc as pscc
 import bakta.plot as plot
@@ -57,6 +58,8 @@ def main():
     ############################################################################
     cfg.setup(args)  # check parameters and prepare global configuration
     cfg.db_info = db.check(cfg.db_path, cfg.domain)
+    if(cfg.kofam_path):
+        cfg.kofam_info = kofam.check(cfg.kofam_path)
     bu.test_dependencies()
     if(cfg.verbose):
         print(f'Bakta v{cfg.version}')
@@ -68,6 +71,7 @@ def main():
         if(cfg.regions): print(f'\tregion table: {cfg.regions}')
         if(cfg.user_proteins): print(f'\tuser proteins: {cfg.user_proteins}')
         if(cfg.user_hmms): print(f'\tuser hmms: {cfg.user_hmms}')
+        if(cfg.kofam_path): print(f"\tKOfam: {cfg.kofam_path}, {cfg.kofam_info['date']}, rescue: {cfg.kofam_rescue}")
         print(f'\ttranslation table: {cfg.translation_table}')
         print(f'\tdomain: {cfg.domain}')
         if(cfg.taxon): print(f'\ttaxon: {cfg.taxon}')
@@ -345,6 +349,16 @@ def main():
                     print(f'\t\tverified: {len(pseudogenes)}')
                 else:
                     print(f'\tskip pseudogene detection with light db version')
+
+            if(cfg.kofam_path):  # after pseudogene detection, as this requires unnamed hypotheticals
+                print('\tassign KEGG orthologs...')
+                log.debug('search CDS KOfam')
+                cdss_kofam = kofam.search(cdss, cfg.kofam_path, rescue=cfg.kofam_rescue)
+                cdss_named = kofam.annotate(cdss)
+                print(f'\t\tfound: {len(cdss_kofam)}')
+                print(f"\t\trescued: {len([cds for cds in cdss_kofam if cds['kofam'][0]['method'] == kofam.METHOD_RESCUE])}")
+                print(f'\t\tnamed hypotheticals: {len(cdss_named)}')
+
             hypotheticals = [cds for cds in cdss if 'hypothetical' in cds]
             if(len(hypotheticals) > 0):
                 log.debug('analyze hypotheticals')
@@ -576,6 +590,11 @@ def main():
     print('\tfeature inferences...')
     tsv_path = cfg.output_path.joinpath(f'{cfg.prefix}.inference.tsv')
     tsv.write_feature_inferences(data['sequences'], features_by_sequence, tsv_path)
+
+    if(cfg.kofam_path):
+        print('\tKEGG orthologs...')
+        tsv_path = cfg.output_path.joinpath(f'{cfg.prefix}.kofam.tsv')
+        tsv.write_kofam(features, tsv_path)
 
     if(cfg.skip_plot  or  cfg.meta):
         print('\tskip generation of circular genome plot...')

@@ -193,6 +193,12 @@ For system-wide setups, the database can also be copied to the Bakta base direct
 cp -r db/ <bakta-installation-dir>
 ```
 
+KOfam HMMs for the optional annotation of KEGG orthologs (`--kofam`) are not part of the Bakta database. They can be downloaded from [KEGG](https://www.genome.jp/ftp/db/kofam/) into a separate `kofam` directory. Please note that KEGG data is subject to [KEGG's license terms](https://www.kegg.jp/kegg/legal.html):
+
+```bash
+bakta_db kofam --output <output-path>
+```
+
 As Bakta takes advantage of AMRFinderPlus for the annotation of AMR genes, AMRFinder is required to setup its own internal databases in a `<amrfinderplus-db>` subfolder within the Bakta database `<db-path>`, once via `amrfinder_update --force_update --database <db-path>/amrfinderplus-db/`. To ease this process we recommend to use Bakta's internal download procedure.
 
 ## Examples
@@ -303,6 +309,21 @@ LENG  435
 TC    600 600
 ```
 
+#### KEGG orthologs via KOfam
+
+By default, KEGG orthologs (KO) are only available for CDS with a PSC that was pre-annotated in the database. For genomes that are poorly covered by the database, Bakta can search all CDS directly against the KOfam HMMs via `--kofam`:
+
+```bash
+bakta_db kofam --output <output-path>
+bakta --db <db-path> --kofam <output-path>/kofam genome.fasta
+```
+
+- All KOs with a KEGG threshold are searched. All KOs reaching their threshold are assigned, hence a CDS can have multiple KOs.
+- If no KO reaches its threshold, slightly lower hits are rescued as introduced by [anvi'o](https://anvio.org/help/main/programs/anvi-run-kegg-kofams/): all hits with an evalue <= 1e-5 and a score > 0.75 * threshold must agree on the same KO. This can be disabled via `--kofam-skip-rescue`.
+- KOs and their EC numbers are added as DbXrefs (`KEGG:K00001`, `EC:1.1.1.1`). KOs of pre-annotated PSCs are replaced by these results.
+- Existing gene symbols and product descriptions are never changed. Only CDS that would otherwise be a `hypothetical protein` are named by their best-scoring KO, except for KOs merely described as `uncharacterized protein`.
+- All assignments including scores, thresholds and whether they were rescued are written to `<prefix>.kofam.tsv`.
+
 ### Output
 
 Annotation results are provided in standard bioinformatics file formats:
@@ -315,6 +336,7 @@ Annotation results are provided in standard bioinformatics file formats:
 - `<prefix>.ffn`: feature nucleotide sequences as FASTA
 - `<prefix>.faa`: CDS/sORF amino acid sequences as FASTA
 - `<prefix>.inference.tsv`: inference metrics (score, evalue, coverage, identity) for annotated accessions as TSV
+- `<prefix>.kofam.tsv`: KEGG orthologs assigned via KOfam HMMs as TSV (only via `--kofam`)
 - `<prefix>.hypotheticals.tsv`: further information on hypothetical protein CDS as simple human readble tab separated values
 - `<prefix>.hypotheticals.faa`: hypothetical protein CDS amino acid sequences as FASTA
 - `<prefix>.txt`: summary as TXT
@@ -384,7 +406,8 @@ usage: bakta [--db DB] [--min-contig-length MIN_CONTIG_LENGTH] [--prefix PREFIX]
              [--domain {bacteria,archaea}] [--genus GENUS] [--species SPECIES] [--strain STRAIN] [--plasmid PLASMID]
              [--complete] [--prodigal-tf PRODIGAL_TF] [--translation-table {11,4,25}] [--gram {+,-,?}]
              [--locus LOCUS] [--locus-tag LOCUS_TAG] [--locus-tag-increment {1,5,10}] [--keep-contig-headers] [--compliant]
-             [--replicons REPLICONS] [--regions REGIONS] [--proteins PROTEINS] [--hmms HMMS] [--meta]
+             [--replicons REPLICONS] [--regions REGIONS] [--proteins PROTEINS] [--hmms HMMS]
+             [--kofam KOFAM] [--kofam-skip-rescue] [--meta]
              [--skip-trna] [--skip-tmrna] [--skip-rrna] [--skip-ncrna] [--skip-ncrna-region]
              [--skip-crispr] [--skip-cds] [--skip-pseudo] [--skip-sorf] [--skip-gap] [--skip-ori] [--skip-filter] [--skip-plot]
              [--help] [--verbose] [--debug] [--threads THREADS] [--tmp-dir TMP_DIR] [--version]
@@ -434,6 +457,8 @@ Annotation:
   --regions REGIONS     Path to pre-annotated regions in GFF3 or Genbank format (regions only, no functional annotations).
   --proteins PROTEINS   Fasta file of trusted protein sequences for CDS annotation
   --hmms HMMS           HMM file of trusted hidden markov models in HMMER format for CDS annotation
+  --kofam KOFAM         KOfam directory for CDS annotation with KEGG orthologs (create via 'bakta_db kofam')
+  --kofam-skip-rescue   Do not rescue KOfam hits slightly below their KEGG threshold
   --meta                Run in metagenome mode. This only affects CDS prediction.
 
 Workflow:
@@ -520,6 +545,7 @@ Conceptual terms:
    2. Translated alignment (blastx) of reference PCSs against up-/downstream-elongated CDS regions
    3. Analysis of translated alignments and detection of pseudogenization causes & effects
 11. Combination of IPS, PSC, PSCC and expert system information favouring more specific annotations and avoiding redundancy
+12. Assignment of KEGG orthologs via KOfam HMMs (optionally via `--kofam <directory>`)
 
 CDS without IPS or PSC hits as well as those without gene symbols or product descriptions different from `hypothetical` will be marked as `hypothetical`.
 
@@ -684,6 +710,7 @@ Annotation results are provided in standard bioinformatics file formats:
 
 - `<prefix>.tsv`: annotations as simple human readble TSV
 - `<prefix>.faa`: protein sequences as FASTA
+- `<prefix>.kofam.tsv`: KEGG orthologs assigned via KOfam HMMs as TSV (only via `--kofam`)
 - `<prefix>.hypotheticals.tsv`: further information on hypothetical proteins as simple human readble tab separated values
 - `<prefix>.json`: all (internal) annotation & sequence information as JSON
 
@@ -693,7 +720,7 @@ The `<prefix>` can be set via `--prefix <prefix>`. If no prefix is set, Bakta us
 
 ```bash
 usage: bakta_proteins [--db DB] [--output OUTPUT] [--prefix PREFIX] [--force]
-                      [--proteins PROTEINS]
+                      [--proteins PROTEINS] [--kofam KOFAM] [--kofam-skip-rescue]
                       [--help] [--verbose] [--debug] [--threads THREADS] [--tmp-dir TMP_DIR] [--version]
                       <input>
 
@@ -712,6 +739,8 @@ Input / Output:
 
 Annotation:
   --proteins PROTEINS   Fasta file of trusted protein sequences for annotation
+  --kofam KOFAM         KOfam directory for CDS annotation with KEGG orthologs (create via 'bakta_db kofam')
+  --kofam-skip-rescue   Do not rescue KOfam hits slightly below their KEGG threshold
 
 General:
   --help, -h            Show this help message and exit

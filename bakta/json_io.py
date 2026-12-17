@@ -109,6 +109,7 @@ def main():
         'major': data['version']['db']['version'].split('.')[0],
         'minor': data['version']['db']['version'].split('.')[1]
     }
+    cfg.kofam_info = data['version'].get('kofam', None)
     cfg.translation_table = data['genome']['translation_table']
     cfg.run_start = datetime.strptime(data['run']['start'], '%Y-%m-%d %H:%M:%S')
     cfg.run_end = datetime.strptime(data['run']['end'], '%Y-%m-%d %H:%M:%S')
@@ -149,6 +150,11 @@ def main():
     print('\tfeature inferences...')
     tsv_path = cfg.output_path.joinpath(f'{cfg.prefix}.inference.tsv')
     tsv.write_feature_inferences(data['sequences'], features_by_sequence, tsv_path)
+
+    if(cfg.kofam_info):
+        print('\tKEGG orthologs...')
+        tsv_path = cfg.output_path.joinpath(f'{cfg.prefix}.kofam.tsv')
+        tsv.write_kofam(features, tsv_path)
 
     print('\tcircular genome plot...')
     plot.write(data, features, cfg.output_path)

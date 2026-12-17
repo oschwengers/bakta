@@ -1,15 +1,22 @@
+import csv
+import gzip
 import hashlib
+import io
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess as sp
 import stat
 import sys
 import tarfile
+import tempfile
 
+from datetime import date
 from pathlib import Path
 
+import pyhmmer
 import requests
 
 from alive_progress import alive_bar
@@ -17,7 +24,12 @@ from alive_progress import alive_bar
 import bakta
 import bakta.config as cfg
 import bakta.constants as bc
+import bakta.kofam as kofam
 import bakta.utils as bu
+
+
+KOFAM_URL = 'https://www.genome.jp/ftp/db/kofam'
+RE_KOFAM_EC = re.compile(r'\s*\[EC:([^\]]+)\]')
 
 
 log = logging.getLogger('DB')
@@ -157,7 +169,7 @@ def download(db_url: str, tarball_path: Path):
                         fh_out.write(data)
                         bar(count=len(data))
     except IOError:
-        sys.exit(f'ERROR: Could not download file from Zenodo! url={db_url}, path={tarball_path}')
+        sys.exit(f'ERROR: Could not download file! url={db_url}, path={tarball_path}')
 
 
 def calc_md5_sum(tarball_path: Path, buffer_size: int=1024*1024) -> str:
@@ -176,6 +188,77 @@ def untar(tarball_path: Path, output_path: Path):
             tar_file.extractall(path=str(output_path))
     except OSError:
         sys.exit(f'ERROR: Could not extract {tarball_path} to {output_path}')
+
+
+def parse_ko_list(ko_list_path: Path) -> dict:
+    """Parse all KOs which have a KEGG threshold. KOs without a threshold have no reliable assignment criterion."""
+    kos = {}
+    with gzip.open(ko_list_path, 'rt') as fh:
+        for row in csv.DictReader(fh, delimiter='\t', quoting=csv.QUOTE_NONE):
+            if(row['threshold'] != '-'):
+                ecs = [ec for m in RE_KOFAM_EC.finditer(row['definition']) for ec in m[1].split()]
+                kos[row['knum']] = [row['threshold'], row['score_type'], RE_KOFAM_EC.sub('', row['definition']).strip(), ','.join(ecs)]
+    return kos
+
+
+def build_kofam(ko_list_path: Path, profiles_path: Path, kofam_path: Path) -> int:
+    """Write the HMMs of all KOs with a KEGG threshold to a single binary file, streamed from the KOfam tarball."""
+    kos = parse_ko_list(ko_list_path)
+    alphabet = pyhmmer.easel.Alphabet.amino()
+    knums = []
+    with tarfile.open(profiles_path, mode='r|gz') as tar_file, kofam_path.joinpath(kofam.FILE_HMMS).open('wb') as fh_out, alive_bar(total=len(kos)) as bar:
+        for member in tar_file:
+            knum = Path(member.name).stem
+            if(not member.isfile()  or  not member.name.endswith('.hmm')  or  knum not in kos):
+                continue
+            hmm_buffer = io.BytesIO(tar_file.extractfile(member).read())  # pyhmmer crashes on non-seekable tar streams
+            with pyhmmer.plan7.HMMFile(hmm_buffer, alphabet=alphabet) as hmm_fh:
+                hmm_fh.read().write(fh_out, binary=True)
+            knums.append(knum)
+            bar()
+    if(len(knums) == 0):
+        raise ValueError('no HMMs found')
+    no_missing = len(kos) - len(knums)
+    if(no_missing > 0):
+        log.warning('KOs without HMM: %i', no_missing)
+        print(f'\tWARNING: skipped KOs without HMM: {no_missing}')
+    with kofam_path.joinpath(kofam.FILE_KOS).open('w') as fh_out:
+        fh_out.write('\t'.join(kofam.KOS_HEADER) + '\n')
+        for knum in sorted(knums):
+            fh_out.write('\t'.join([knum, *kos[knum]]) + '\n')
+    return len(knums)
+
+
+def setup_kofam(output_path: Path):
+    """Download KOfam and create a KOfam directory."""
+    kofam_path = output_path.joinpath('kofam')
+    if(kofam_path.exists()):
+        sys.exit(f'ERROR: KOfam directory ({kofam_path}) already exists!')
+    with tempfile.TemporaryDirectory(prefix='kofam-', dir=output_path) as tmp_dir:  # same file system as the final directory
+        tmp_path = Path(tmp_dir)
+        ko_list_path = tmp_path.joinpath('ko_list.gz')
+        profiles_path = tmp_path.joinpath('profiles.tar.gz')
+        for path in [ko_list_path, profiles_path]:
+            print(f'Download {KOFAM_URL}/{path.name}...')
+            download(f'{KOFAM_URL}/{path.name}', path)
+        print('Create KOfam files...')
+        tmp_kofam_path = tmp_path.joinpath('kofam')
+        tmp_kofam_path.mkdir()
+        try:
+            no_models = build_kofam(ko_list_path, profiles_path, tmp_kofam_path)
+        except (OSError, EOFError, KeyError, ValueError, tarfile.TarError) as e:
+            log.exception('could not create KOfam files!')
+            sys.exit(f'ERROR: could not create KOfam files! Downloaded files might be incomplete: {e}')
+        with tmp_kofam_path.joinpath(kofam.FILE_VERSION).open('w') as fh:
+            json.dump({
+                'date': date.today().isoformat(),  # KOfam is updated continuously without version numbers
+                'models': no_models,
+                'url': KOFAM_URL,
+                'md5': {path.name: calc_md5_sum(path) for path in [ko_list_path, profiles_path]}
+            }, fh, indent=4)
+        tmp_kofam_path.rename(kofam_path)
+    print(f"\t... done: {no_models} models\n\nKOs are subject to KEGG's license terms: https://www.kegg.jp/kegg/legal.html")
+    print(f"Run Bakta using '--kofam {kofam_path}'")
 
 
 def main():
@@ -201,6 +284,9 @@ def main():
     parser_update = subparsers.add_parser('update', help='Update an existing database to the most recent compatible version')  # add download sub-command options
     parser_update.add_argument('--db', '-d', action='store', default=None, help='Current database path (default = <bakta_path>/db). Can also be provided as BAKTA_DB environment variable.')
     parser_update.add_argument('--tmp-dir', '-t', action='store', dest='tmp_dir', default=Path.cwd(), help='Temporary directory to download & extract (default = current working directory)')
+
+    parser_kofam = subparsers.add_parser('kofam', help='Download KOfam HMMs for the annotation of KEGG orthologs')  # add kofam sub-command options
+    parser_kofam.add_argument('--output', '-o', action='store', default=Path.cwd(), help='output directory (default = current working directory)')
 
     args = parser.parse_args()
     print(f'Bakta software version: {cfg.version}')
@@ -424,6 +510,8 @@ def main():
         print('\t... done')
 
         print(f"\nRun Bakta using '--db {db_old_path}' or set a BAKTA_DB environment variable: 'export BAKTA_DB={db_old_path}'")
+    elif(args.subcommand == 'kofam'):
+        setup_kofam(cfg.check_output_path(args.output, True))
     else:
         parser.print_help()
         sys.exit('Error: no subcommand provided!')

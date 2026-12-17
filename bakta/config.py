@@ -58,6 +58,9 @@ replicons = None
 compliant = None
 user_proteins = None
 user_hmms = None
+kofam_path = None
+kofam_info = None
+kofam_rescue = None
 meta = None
 partial = None
 regions = None
@@ -264,6 +267,7 @@ def setup(args):
         except:
             log.error('provided HMM file not valid! path=%s', user_hmms)
             sys.exit(f'ERROR: HMM file ({user_hmms}) not valid!')
+    check_kofam_path(args)
 
     regions = args.regions
     if(regions is not None):
@@ -432,6 +436,20 @@ def check_user_proteins(args: Namespace):
             sys.exit(f'ERROR: user proteins file ({user_proteins}) not valid!')
     else:
         return None
+
+
+def check_kofam_path(args: Namespace) -> Path:
+    global kofam_path, kofam_rescue
+    kofam_path = None
+    kofam_rescue = not args.kofam_skip_rescue
+    if(args.kofam is not None):
+        kofam_path = Path(args.kofam).resolve()
+        if(args.kofam == ''  or  not kofam_path.is_dir()):
+            log.error('provided KOfam directory not valid! path=%s', args.kofam)
+            sys.exit(f"ERROR: KOfam directory ({args.kofam}) not valid! It can be created via 'bakta_db kofam'.")
+    log.info('kofam-path=%s', kofam_path)
+    log.info('kofam-rescue=%s', kofam_rescue)
+    return kofam_path
 
 
 def check_tmp_path(args: Namespace) -> Path:

@@ -23,6 +23,7 @@ import bakta.io.json as json
 import bakta.io.tsv as tsv
 import bakta.ups as ups
 import bakta.ips as ips
+import bakta.kofam as kofam
 import bakta.psc as psc
 import bakta.pscc as pscc
 
@@ -47,6 +48,8 @@ def main():
     arg_group_annotation = parser.add_argument_group('Annotation')
     arg_group_annotation.add_argument('--proteins', action='store', default=None, dest='proteins', help='Fasta file of trusted protein sequences')
     arg_group_annotation.add_argument('--hmms', action='store', default=None, dest='hmms', help='HMM file of trusted hidden markov models in HMMER format')
+    arg_group_annotation.add_argument('--kofam', action='store', default=None, dest='kofam', help="KOfam directory for CDS annotation with KEGG orthologs (create via 'bakta_db kofam')")
+    arg_group_annotation.add_argument('--kofam-skip-rescue', action='store_true', dest='kofam_skip_rescue', help='Do not rescue KOfam hits slightly below their KEGG threshold')
     
     arg_group_general = parser.add_argument_group('General')
     arg_group_general.add_argument('--help', '-h', action='help', help='Show this help message and exit')
@@ -109,6 +112,8 @@ def main():
         except:
             log.error('provided HMM file not valid! path=%s', args.hmms)
             sys.exit(f'ERROR: HMM file ({args.hmms}) not valid!')
+    if(cfg.check_kofam_path(args)):
+        cfg.kofam_info = kofam.check(cfg.kofam_path)
     
     bu.test_dependencies()
     if(cfg.verbose):
@@ -118,6 +123,7 @@ def main():
         print(f"\tdb: {cfg.db_path}, version {cfg.db_info['major']}.{cfg.db_info['minor']}")
         print(f'\toutput: {cfg.output_path}')
         if(cfg.force): print(f'\tforce: {cfg.force}')
+        if(cfg.kofam_path): print(f"\tKOfam: {cfg.kofam_path}, {cfg.kofam_info['date']}, rescue: {cfg.kofam_rescue}")
         print(f'\ttmp directory: {cfg.tmp_path}')
         print(f'\tprefix: {cfg.prefix}')
         print(f'\t# threads: {cfg.threads}')
@@ -166,12 +172,20 @@ def main():
     annotations_path = output_path.joinpath(f'{cfg.prefix}.tsv')
     header_columns = ['ID', 'Length', 'Gene', 'Product', 'EC', 'GO', 'COG', 'RefSeq', 'UniParc', 'UniRef']
     print(f'\tfull annotations (TSV): {annotations_path}')
-    tsv.write_protein_features(aas, header_columns, map_aa_columns, annotations_path)
+    if(cfg.kofam_path):
+        header_columns.append('KEGG')
+        tsv.write_protein_features(aas, header_columns, lambda aa: [*map_aa_columns(aa), map_kegg_column(aa)], annotations_path)
+    else:
+        tsv.write_protein_features(aas, header_columns, map_aa_columns, annotations_path)
     inference_path = output_path.joinpath(f'{cfg.prefix}.inference.tsv')
     print(f'\tfeature inferences (TSV): {inference_path}')
     mock_sequences = [{'id': '-'}]
     features_by_sequence = {'-': aas}
     tsv.write_feature_inferences(mock_sequences, features_by_sequence, inference_path)
+    if(cfg.kofam_path):
+        kofam_tsv_path = output_path.joinpath(f'{cfg.prefix}.kofam.tsv')
+        print(f'\tKEGG orthologs (TSV): {kofam_tsv_path}')
+        tsv.write_kofam(aas, kofam_tsv_path)
     for aa in aas:  # cleanup mock attributes
         aa.pop('sequence', None)
         aa.pop('start', None)
@@ -214,6 +228,10 @@ def map_aa_columns(feat: dict) -> Sequence[str]:
         ','.join([dbxref.replace('UniParc:', '') for dbxref in feat['db_xrefs'] if 'UniParc:' in dbxref]),
         ','.join([dbxref.replace('UniRef:', '') for dbxref in feat['db_xrefs'] if 'UniRef' in dbxref])
     ]
+
+
+def map_kegg_column(feat: dict) -> str:
+    return ','.join([dbxref.replace(f'{bc.DB_XREF_KOFAM}:', '') for dbxref in feat['db_xrefs'] if dbxref.startswith(f'{bc.DB_XREF_KOFAM}:')])
 
 
 def map_hypothetical_columns(feat: dict) -> Sequence[str]:
@@ -280,6 +298,14 @@ def annotate_aa(aas: Sequence[dict]):
     log.debug('combine annotations')
     for aa in aas:
         anno.combine_annotation(aa)  # combine IPS & PSC annotations and mark hypothetical
+    if(cfg.kofam_path):
+        print('\tassign KEGG orthologs...')
+        log.debug('search KOfam')
+        aas_kofam = kofam.search(aas, cfg.kofam_path, rescue=cfg.kofam_rescue)
+        aas_named = kofam.annotate(aas)
+        print(f'\t\tfound: {len(aas_kofam)}')
+        print(f"\t\trescued: {len([aa for aa in aas_kofam if aa['kofam'][0]['method'] == kofam.METHOD_RESCUE])}")
+        print(f'\t\tnamed hypotheticals: {len(aas_named)}')
     log.debug('analyze hypotheticals')
     hypotheticals = [aa for aa in aas if 'hypothetical' in aa]
     if(len(hypotheticals) > 0):

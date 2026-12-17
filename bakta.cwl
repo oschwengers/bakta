@@ -123,6 +123,14 @@ inputs:
     id: hmms
     inputBinding: {prefix: --hmms}
     type: File?
+  - doc: KOfam directory for CDS annotation with KEGG orthologs
+    id: kofam
+    inputBinding: {prefix: --kofam}
+    type: Directory?
+  - doc: Do not rescue KOfam hits slightly below their KEGG threshold
+    id: kofam_skip_rescue
+    inputBinding: {prefix: --kofam-skip-rescue}
+    type: boolean?
   - doc: Run in metagenome mode
     id: meta
     inputBinding: {prefix: --meta}

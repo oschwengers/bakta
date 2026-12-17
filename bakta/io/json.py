@@ -37,6 +37,8 @@ def write_json(data: dict, features: Sequence[dict], json_path: Path):
         'version': f"{cfg.db_info['major']}.{cfg.db_info['minor']}",
         'type': cfg.db_info['type']
     }
+    if(cfg.kofam_info):
+        version['kofam'] = cfg.kofam_info
     data['version'] = version
 
     with json_path.open('wt') as fh:
