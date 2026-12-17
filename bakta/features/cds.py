@@ -16,6 +16,7 @@ from pyhmmer.easel import AA, DigitalSequenceBlock, TextSequenceBlock, TextSeque
 
 from Bio import SeqIO
 from Bio import SeqFeature
+from Bio.Data import CodonTable
 from Bio.Seq import Seq
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 from xopen import xopen
@@ -112,6 +113,46 @@ def create_cds(sequence: dict, start: int, stop: int, strand: str, edge:bool, nt
     return cds
 
 
+PRODIGAL_START_CODONS = {'ATG', 'GTG', 'TTG'}
+MAX_ORIGIN_UPSTREAM_SCAN = 3000  # max nt to scan upstream across the origin for an in-frame stop codon
+
+
+def has_genuine_start_at_origin(cds: dict, sequence: dict, translation_table: int) -> bool:
+    """Check whether a supposedly 5'-truncated CDS at the origin of a complete circular replicon has a genuine start.
+
+    Pyrodigal does not wrap around circular sequences. A gene starting exactly
+    at the first base (forward strand) or ending at the last base (reverse
+    strand) therefore gets an open 5' end ('Edge') although its start codon may
+    be intact, e.g. on chromosomes rotated to dnaA (bacteria) or orc1/cdc6
+    (archaea), or plasmids rotated to repA. Read the in-frame codons upstream
+    across the origin: if the CDS starts with a start codon and the first
+    upstream stop codon comes before any alternative start codon, the CDS
+    cannot be extended and its start is genuine.
+    """
+    if(not sequence.get('complete', False) or sequence['topology'] != bc.TOPOLOGY_CIRCULAR or cds.get('truncated', None) != bc.FEATURE_END_5_PRIME):
+        return False
+    nt = sequence['nt'].upper()
+    length = len(nt)
+    max_scan = min(MAX_ORIGIN_UPSTREAM_SCAN, length - 3)
+    if(cds['strand'] == bc.STRAND_FORWARD and cds['start'] == 1):
+        start_codon = nt[:3]
+        upstream_codons = (nt[i - 3:i] for i in range(length, length - max_scan, -3))
+    elif(cds['strand'] == bc.STRAND_REVERSE and cds['stop'] == length):
+        start_codon = str(Seq(nt[-3:]).reverse_complement())
+        upstream_codons = (str(Seq(nt[i:i + 3]).reverse_complement()) for i in range(0, max_scan, 3))
+    else:
+        return False
+    if(start_codon not in PRODIGAL_START_CODONS):
+        return False
+    stop_codons = set(CodonTable.unambiguous_dna_by_id[translation_table].stop_codons)
+    for codon in upstream_codons:
+        if(codon in stop_codons):
+            return True
+        if(codon in PRODIGAL_START_CODONS):  # ORF could extend across the origin -> keep it truncated
+            return False
+    return False
+
+
 def create_cdss(genes, sequence):
     partial_cdss_per_sequence = []
     cdss_per_sequence = []
@@ -177,6 +218,18 @@ def create_cdss(genes, sequence):
             partial_cdss_per_sequence = partial_cdss_per_sequence[1:-1]  # remove first/last partial CDS
     for partial_cds in partial_cdss_per_sequence:
         cdss_per_sequence.append(partial_cds)
+        if(has_genuine_start_at_origin(partial_cds, sequence, cfg.translation_table)):
+            partial_cds.pop('truncated')
+            start_codon = sequence['nt'][:3] if partial_cds['strand'] == bc.STRAND_FORWARD else str(Seq(sequence['nt'][-3:]).reverse_complement())
+            partial_cds['start_type'] = start_codon.upper()
+            if(partial_cds['aa'][:1] != 'M'):  # Pyrodigal translates the first codon of open-ended genes literally, e.g. GTG -> V
+                partial_cds['aa'] = 'M' + partial_cds['aa'][1:]
+                partial_cds['aa_digest'], partial_cds['aa_hexdigest'] = bu.calc_aa_hash(partial_cds['aa'])
+            log.info(
+                'revise supposedly truncated CDS at origin of circular replicon: seq=%s, start=%i, stop=%i, strand=%s, start-type=%s, aa=[%s..%s]',
+                partial_cds['sequence'], partial_cds['start'], partial_cds['stop'], partial_cds['strand'], partial_cds['start_type'], partial_cds['aa'][:10], partial_cds['aa'][-10:]
+            )
+            continue
         log.info(
             'truncated CDS: seq=%s, start=%i, stop=%i, strand=%s, frame=%s, truncated=%s, start-type=%s, RBS-motif=%s, aa-hexdigest=%s, aa=[%s..%s]',
             partial_cds['sequence'], partial_cds['start'], partial_cds['stop'], partial_cds['strand'], partial_cds['frame'], partial_cds['truncated'], partial_cds['start_type'], partial_cds['rbs_motif'], partial_cds['aa_hexdigest'], partial_cds['aa'][:10], partial_cds['aa'][-10:]
