@@ -102,9 +102,7 @@ python3 ${BAKTA_DB_SCRIPTS}/init-db.py --db bakta.db
 printf "\n8/19: download UniProt UniRef50 ...\n"
 wget https://ftp.expasy.org/databases/uniprot/current_release/uniref/uniref50/uniref50.xml.gz
 for i in {1..200}; do
-    wget https://ftp.expasy.org/databases/uniprot/current_release/uniparc/fasta/active/uniparc_active_p${i}.fasta.gz
-    pigz -dc uniparc_active_p${i}.fasta.gz >> uniparc_active.fasta
-    rm uniparc_active_p${i}.fasta.gz
+    wget -nv -O - "https://ftp.expasy.org/databases/uniprot/current_release/uniparc/fasta/active/uniparc_active_p${i}.fasta.gz" | pigz -dc >> uniparc_active.fasta
 done
 printf "\n8/19: read UniRef90 entries and build Protein Sequence Cluster sequence and information databases:\n"
 python3 ${BAKTA_DB_SCRIPTS}/init-pscc.py --taxonomy nodes.dmp --uniref50 uniref50.xml.gz --uniparc uniparc_active.fasta --db bakta.db --pscc pscc.faa --pscc_sorf pscc_sorf.faa
