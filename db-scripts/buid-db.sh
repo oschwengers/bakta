@@ -155,10 +155,10 @@ rm uniref100.xml.gz uniparc_active.fasta.gz
 printf "\n11/19: download NCBI COG clusters and RefSeq nonredundant proteins ...\n"
 wget https://ftp.ncbi.nih.gov/pub/COG/COG2024/data/cog-24.def.tab  # COG IDs and functional class
 wget https://ftp.ncbi.nih.gov/pub/COG/COG2024/data/cog-24.cog.csv  # Mapping GenBank IDs -> COG IDs
-for i in {1..652}; do
-    wget https://ftp.ncbi.nih.gov/refseq/release/bacteria/bacteria.wp_protein.${i}.protein.faa.gz
-    pigz -dc bacteria.wp_protein.${i}.protein.faa.gz | seqtk seq -CU >> refseq-bacteria-nrp.trimmed.faa
-    rm bacteria.wp_protein.${i}.protein.faa.gz
+for i in {1..1073}; do
+    wget -nv -O - "https://ftp.ncbi.nih.gov/refseq/release/bacteria/bacteria.wp_protein.${i}.protein.faa.gz" \
+        | pigz -dc \
+        | seqtk seq -CU >> refseq-bacteria-nrp.trimmed.faa
 done
 printf "\n11/19: annotate IPSs and PSCs ...\n"
 python3 ${BAKTA_DB_SCRIPTS}/annotate-ncbi-nrp-cog.py --db bakta.db --nrp refseq-bacteria-nrp.trimmed.faa --cog-ids cog-24.def.tab --nrp-cog-mapping cog-24.cog.csv
