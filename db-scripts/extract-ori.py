@@ -1,6 +1,9 @@
 import argparse
 import logging
 
+import csv
+import json
+
 from pathlib import Path
 
 
@@ -26,14 +29,26 @@ log = logging.getLogger('ORI')
 
 
 oris = 0
-with doric_path.open() as fh_doric, fasta_path.open('w') as fh_fasta:
-    for line in fh_doric:
-        cols = line.strip().split(',')
-        ori_id = cols[2]
-        sequence = cols[-1].upper()
-        if 'ORI' in ori_id:
-            fh_fasta.write(f'>{ori_id}\n{sequence}\n')
-            oris += 1
+with (
+    open(doric_path, mode="r", encoding="utf-8-sig", newline="") as fh_doric,
+    open(fasta_path, mode="w", encoding="utf-8") as fh_fasta,
+):
+    reader = csv.DictReader(fh_doric)
+    for row in reader:
+        if row.get("domain", "").strip().lower() == "archaea":  # Filter out Archaea
+            continue
+
+        ori_id = row.get("ori_id", "").strip()
+        orics_raw = row.get("orics", "").strip()
+        if not ori_id or not orics_raw:
+            continue
+
+        for entry in json.loads(orics_raw):  # Parse JSON and write only the first valid oric_seq
+            seq = entry.get("oric_seq", "").strip().upper()
+            if seq:
+                fh_fasta.write(f">{ori_id}\n{seq}\n")
+                oris += 1
+                break
 
 print(f'\tstored ORI sequences: {oris}')
 log.debug('summary: ORI sequences=%i', oris)
